@@ -1,0 +1,51 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: f46ce1099f5c40de87a531b4cebdac01, type: 3}
+  m_Name: MapProfile_5
+  m_EditorClassIdentifier: 
+  mapId: 5
+  mapSprite: {fileID: 21300000, guid: 5a500001000000000000000000000001, type: 3}
+  tilesCsv: {fileID: 4900000, guid: 5a500001000000000000000000000002, type: 3}
+  stripBorderWalls: 1
+  nonSolidTileIds:
+  - 0
+  - 7
+  - 9
+  - 10
+  - 11
+  - 12
+  - 13
+  - 14
+  - 15
+  - 16
+  - 17
+  - 35
+  - 36
+  - 38
+  groundOffsetY: -0.3
+  groundSurface:
+  - {x: -24, y: -6.55844155844156}
+  - {x: 6.49350649350649, y: -6.55844155844156}
+  - {x: 6.49350649350649, y: -5.51948051948052}
+  - {x: 10.1818181818182, y: -5.51948051948052}
+  - {x: 10.1818181818182, y: -4.55844155844156}
+  - {x: 13.9480519480519, y: -4.55844155844156}
+  - {x: 13.9480519480519, y: -3.62337662337662}
+  - {x: 24, y: -3.62337662337662}
+  floatingPlatforms:
+  - m_Center: {x: -9.77922077922078, y: -4, z: 0}
+    m_Extent: {x: 2.81818181818182, y: 0.376623376623377, z: 0}
+  - m_Center: {x: -0.701298701298701, y: -3.03896103896104, z: 0}
+    m_Extent: {x: 3.42857142857143, y: 0.376623376623377, z: 0}
+  transitionWaypoints:
+  - destinationMapId: 0
+    position: {x: -21.5, y: -6.5}
