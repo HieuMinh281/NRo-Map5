@@ -24,7 +24,6 @@ public class BossFrieza2D : MonoBehaviour, IDamageable2D, IStunnable2D
     {
         public Sprite[] idle;
         public Sprite[] move;
-        public Sprite[] dash;
         public Sprite[] punch;
         public Sprite[] kick;
         public Sprite[] upper;
@@ -99,6 +98,8 @@ public class BossFrieza2D : MonoBehaviour, IDamageable2D, IStunnable2D
 
     private int currentHealth;
     private BossState state = BossState.Idle;
+    private bool IsAttacking => state == BossState.Attack || state == BossState.CastBeam ||
+        state == BossState.CastSaucer || state == BossState.CastDeathBall || state == BossState.CastPillar;
     private float facingDirection = -1f;
     private float nextAttackTime;
     private float nextDashTime;
@@ -201,7 +202,6 @@ public class BossFrieza2D : MonoBehaviour, IDamageable2D, IStunnable2D
             var attack = new[] { idle, idle, idle };
             if (form1Set.idle.Length == 0) form1Set.idle = still;
             if (form1Set.move.Length == 0) form1Set.move = still;
-            if (form1Set.dash.Length == 0) form1Set.dash = still;
             if (form1Set.hurt.Length == 0) form1Set.hurt = still;
             if (form1Set.dizzy.Length == 0) form1Set.dizzy = still;
             if (form1Set.punch.Length == 0) form1Set.punch = attack;
@@ -234,7 +234,6 @@ public class BossFrieza2D : MonoBehaviour, IDamageable2D, IStunnable2D
         {
             idle = SpriteLoader2D.LoadSequence($"{dir}/idle", 2, BossPpu, BossPivot, false),
             move = SpriteLoader2D.LoadSequence($"{dir}/move", 2, BossPpu, BossPivot, false),
-            dash = SpriteLoader2D.LoadSequence($"{dir}/dash", 2, BossPpu, BossPivot, false),
             punch = SpriteLoader2D.LoadSequence($"{dir}/punch", 3, BossPpu, BossPivot, false),
             kick = SpriteLoader2D.LoadSequence($"{dir}/kick", 3, BossPpu, BossPivot, false),
             upper = SpriteLoader2D.LoadSequence($"{dir}/upper", 3, BossPpu, BossPivot, false),
@@ -406,9 +405,7 @@ public class BossFrieza2D : MonoBehaviour, IDamageable2D, IStunnable2D
             return;
         }
 
-        if (state == BossState.Attack || state == BossState.Dash ||
-            state == BossState.CastBeam || state == BossState.CastSaucer ||
-            state == BossState.CastDeathBall || state == BossState.CastPillar || state == BossState.Transforming)
+        if (IsAttacking || state == BossState.Dash || state == BossState.Transforming)
             return;
 
         UpdateCombatAI();
@@ -496,7 +493,7 @@ public class BossFrieza2D : MonoBehaviour, IDamageable2D, IStunnable2D
                 float dir = Mathf.Abs(homeDx) > 0.1f ? Mathf.Sign(homeDx) : facingDirection;
                 SetFacing(dir);
                 MoveToward(spawnPosition, moveSpeed * 0.9f);
-                TickFrames(activeSet.move, 7f);
+                TickFrames(activeSet.idle, 4f);
             }
             else
             {
@@ -569,7 +566,7 @@ public class BossFrieza2D : MonoBehaviour, IDamageable2D, IStunnable2D
             Vector3 targetPos = new Vector3(playerTransform.position.x, desiredY, transform.position.z);
             float spd = isGoldenForm ? moveSpeed * 1.32f : (isTransformed ? moveSpeed * 1.15f : moveSpeed);
             MoveToward(targetPos, spd);
-            TickFrames(activeSet.move, 9f);
+            TickFrames(activeSet.idle, 5f);
         }
     }
 
@@ -984,8 +981,7 @@ public class BossFrieza2D : MonoBehaviour, IDamageable2D, IStunnable2D
             new Color(1f, 0.35f, 0.25f, 1f), 24, 1.0f);
         GameAudio2D.Play(GameSfx2D.BossBeamCharge, 0.78f);
 
-        Vector3 startPos = transform.position;
-        Vector3 risePos = new Vector3(startPos.x, Mathf.Min(maxWorldY - 1f, startPos.y + 1.4f), startPos.z);
+        Vector3 castOrigin = transform.position;
 
         GameObject orb = new GameObject("FriezaDeathBall");
         float sf = CurrentScaleFactor;
@@ -1025,8 +1021,8 @@ public class BossFrieza2D : MonoBehaviour, IDamageable2D, IStunnable2D
             t += Time.deltaTime;
             ringTimer -= Time.deltaTime;
             float p = Mathf.Clamp01(t / chargeTime);
-            transform.position = Vector3.Lerp(startPos, risePos, Mathf.SmoothStep(0f, 1f, p));
-            orb.transform.position = transform.position + new Vector3(facingDirection * 0.15f, 1.85f * sf, 0f);
+            float lift = Mathf.SmoothStep(0f, 1.4f, p);
+            orb.transform.position = castOrigin + new Vector3(facingDirection * 0.15f, 1.85f * sf + lift, 0f);
             orb.transform.localScale = Vector3.one * Mathf.Lerp(0.45f, isGoldenForm ? 2.85f : 2.25f, p);
             Vector3 previewAim = playerTransform != null
                 ? playerTransform.position + Vector3.up * 0.4f
@@ -1136,6 +1132,11 @@ public class BossFrieza2D : MonoBehaviour, IDamageable2D, IStunnable2D
             isGoldenForm ? GoldenTitleColor : new Color(0.92f, 0.42f, 1f, 1f), 20, 0.6f);
 
         yield return RunDashMotion(dir, dashDuration, true);
+        if (state != BossState.Dash) yield break;
+
+        // Finish braking before starting a combo, then check the target again.
+        SetSpriteArrayFrame(activeSet.idle, 0);
+        yield return new WaitForSeconds(0.12f);
 
         if (state == BossState.Dash && playerTransform != null && playerHealth != null && !playerHealth.IsDead)
         {
@@ -1144,9 +1145,10 @@ public class BossFrieza2D : MonoBehaviour, IDamageable2D, IStunnable2D
                 SetFacing(Mathf.Sign(dx));
 
             float reach = attackRange * CurrentScaleFactor + 0.6f;
-            if (Mathf.Abs(dx) <= reach)
+            float dy = playerTransform.position.y - transform.position.y;
+            if (Time.time >= nextAttackTime && Mathf.Abs(dx) <= reach && Mathf.Abs(dy) <= 1.85f)
             {
-                actionRoutine = StartCoroutine(AttackComboRoutine(playerTransform.position.y - transform.position.y > 0.45f));
+                yield return AttackComboRoutine(dy > 0.45f);
                 yield break;
             }
         }
@@ -1193,6 +1195,8 @@ public class BossFrieza2D : MonoBehaviour, IDamageable2D, IStunnable2D
         while (elapsed < duration && state == BossState.Dash)
         {
             elapsed += Time.deltaTime;
+            // The original dash sequence ends on a fully extended punch.
+            SetSpriteArrayFrame(activeSet.move, elapsed < duration * 0.55f ? 0 : 1);
             ghostTimer -= Time.deltaTime;
             if (ghostTimer <= 0f)
             {
@@ -1200,7 +1204,6 @@ public class BossFrieza2D : MonoBehaviour, IDamageable2D, IStunnable2D
                 ghostTimer = 0.032f;
             }
 
-            SetSpriteArrayFrame(activeSet.dash, elapsed < duration * 0.55f ? 0 : 1);
             MoveX(dir * dashSpeed);
 
             if (stopAtMeleeRange && playerTransform != null &&
@@ -1383,7 +1386,7 @@ public class BossFrieza2D : MonoBehaviour, IDamageable2D, IStunnable2D
         if (isDashEvading)
             return;
 
-        if (state != BossState.Stunned && state != BossState.CastDeathBall && state != BossState.CastPillar &&
+        if (!IsAttacking && state != BossState.Stunned &&
             Time.time >= nextDashTime && Random.value < 0.58f)
         {
             float awayDir = Mathf.Abs(hitDirection.x) > 0.01f
@@ -1406,7 +1409,7 @@ public class BossFrieza2D : MonoBehaviour, IDamageable2D, IStunnable2D
         FloatingText2D.Spawn(transform.position + Vector3.up * 1.65f, $"-{damageTaken}",
             new Color(1f, 0.92f, 0.25f, 1f), 24);
 
-        if (Mathf.Abs(hitDirection.x) > 0.01f)
+        if (!IsAttacking && Mathf.Abs(hitDirection.x) > 0.01f)
             MoveX(Mathf.Sign(hitDirection.x) * 0.06f, true);
 
         if (currentHealth <= 0)
@@ -1422,8 +1425,7 @@ public class BossFrieza2D : MonoBehaviour, IDamageable2D, IStunnable2D
             return;
         }
 
-        if (state != BossState.Stunned && state != BossState.Attack &&
-            state != BossState.CastBeam && state != BossState.CastSaucer && state != BossState.CastDeathBall && state != BossState.CastPillar)
+        if (!IsAttacking && state != BossState.Stunned)
         {
             if (actionRoutine != null)
             {

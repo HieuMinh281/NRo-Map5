@@ -21,7 +21,6 @@ public class BossCaptain2D : MonoBehaviour, IDamageable2D, IStunnable2D
     {
         public Sprite[] idle;
         public Sprite[] move;
-        public Sprite[] dash;
         public Sprite[] punch;
         public Sprite[] kick;
         public Sprite[] upper;
@@ -77,6 +76,7 @@ public class BossCaptain2D : MonoBehaviour, IDamageable2D, IStunnable2D
 
     private int currentHealth;
     private CaptainState state = CaptainState.Idle;
+    private bool IsAttacking => state == CaptainState.Attack || state == CaptainState.CastBlast;
     private float facingDirection = -1f;
     private float nextAttackTime;
     private float nextDashTime;
@@ -176,7 +176,6 @@ public class BossCaptain2D : MonoBehaviour, IDamageable2D, IStunnable2D
         {
             idle = SpriteLoader2D.LoadSequence($"{dir}/idle", 2, CaptainPpu, CaptainPivot, false),
             move = SpriteLoader2D.LoadSequence($"{dir}/move", 2, CaptainPpu, CaptainPivot, false),
-            dash = SpriteLoader2D.LoadSequence($"{dir}/dash", 2, CaptainPpu, CaptainPivot, false),
             punch = SpriteLoader2D.LoadSequence($"{dir}/punch", 3, CaptainPpu, CaptainPivot, false),
             kick = SpriteLoader2D.LoadSequence($"{dir}/kick", 3, CaptainPpu, CaptainPivot, false),
             upper = SpriteLoader2D.LoadSequence($"{dir}/upper", 3, CaptainPpu, CaptainPivot, false),
@@ -321,8 +320,7 @@ public class BossCaptain2D : MonoBehaviour, IDamageable2D, IStunnable2D
             return;
         }
 
-        if (state == CaptainState.Attack || state == CaptainState.Dash ||
-            state == CaptainState.CastBlast || state == CaptainState.Transforming)
+        if (IsAttacking || state == CaptainState.Dash || state == CaptainState.Transforming)
             return;
 
         UpdateCombatAI();
@@ -355,7 +353,7 @@ public class BossCaptain2D : MonoBehaviour, IDamageable2D, IStunnable2D
                 float dir = Mathf.Sign(homeDx);
                 SetFacing(dir);
                 MoveX(dir * moveSpeed * 0.85f);
-                TickFrames(activeSet.move, 7f);
+                TickFrames(activeSet.idle, 4f);
             }
             else
             {
@@ -400,7 +398,7 @@ public class BossCaptain2D : MonoBehaviour, IDamageable2D, IStunnable2D
         {
             float spd = isFormTwo ? moveSpeed * 1.2f : moveSpeed;
             MoveX(Mathf.Sign(dx) * spd);
-            TickFrames(activeSet.move, 9f);
+            TickFrames(activeSet.idle, 5f);
         }
         else
         {
@@ -586,6 +584,11 @@ public class BossCaptain2D : MonoBehaviour, IDamageable2D, IStunnable2D
             isFormTwo ? Form2TitleColor : TitleColor, 19, 0.55f);
 
         yield return RunDashMotion(dir, dashDuration, true);
+        if (state != CaptainState.Dash) yield break;
+
+        // Finish braking before starting a combo, then check the target again.
+        SetSpriteArrayFrame(activeSet.idle, 0);
+        yield return new WaitForSeconds(0.12f);
 
         if (state == CaptainState.Dash && playerTransform != null && playerHealth != null && !playerHealth.IsDead)
         {
@@ -594,9 +597,10 @@ public class BossCaptain2D : MonoBehaviour, IDamageable2D, IStunnable2D
                 SetFacing(Mathf.Sign(dx));
 
             float reach = (isFormTwo ? attackRange * 1.15f : attackRange) + 0.55f;
-            if (Mathf.Abs(dx) <= reach)
+            float dy = playerTransform.position.y - transform.position.y;
+            if (Time.time >= nextAttackTime && Mathf.Abs(dx) <= reach && Mathf.Abs(dy) <= 1.55f)
             {
-                actionRoutine = StartCoroutine(AttackComboRoutine(playerTransform.position.y - transform.position.y > 0.45f));
+                yield return AttackComboRoutine(dy > 0.45f);
                 yield break;
             }
         }
@@ -643,6 +647,8 @@ public class BossCaptain2D : MonoBehaviour, IDamageable2D, IStunnable2D
         while (elapsed < duration && state == CaptainState.Dash)
         {
             elapsed += Time.deltaTime;
+            // The original dash sequence ends on a fully extended punch.
+            SetSpriteArrayFrame(activeSet.move, elapsed < duration * 0.55f ? 0 : 1);
             ghostTimer -= Time.deltaTime;
             if (ghostTimer <= 0f)
             {
@@ -650,7 +656,6 @@ public class BossCaptain2D : MonoBehaviour, IDamageable2D, IStunnable2D
                 ghostTimer = 0.045f;
             }
 
-            SetSpriteArrayFrame(activeSet.dash, elapsed < duration * 0.55f ? 0 : 1);
             MoveX(dir * dashSpeed);
 
             if (stopAtMeleeRange && playerTransform != null &&
@@ -821,7 +826,7 @@ public class BossCaptain2D : MonoBehaviour, IDamageable2D, IStunnable2D
         if (isDashEvading)
             return;
 
-        if (state != CaptainState.Stunned && Time.time >= nextDashTime && Random.value < 0.6f)
+        if (!IsAttacking && state != CaptainState.Stunned && Time.time >= nextDashTime && Random.value < 0.6f)
         {
             float awayDir = Mathf.Abs(hitDirection.x) > 0.01f
                 ? Mathf.Sign(hitDirection.x)
@@ -838,7 +843,7 @@ public class BossCaptain2D : MonoBehaviour, IDamageable2D, IStunnable2D
         FloatingText2D.Spawn(transform.position + Vector3.up * 1.55f, $"-{amount}",
             new Color(1f, 0.92f, 0.25f, 1f), 24);
 
-        if (Mathf.Abs(hitDirection.x) > 0.01f)
+        if (!IsAttacking && Mathf.Abs(hitDirection.x) > 0.01f)
             MoveX(Mathf.Sign(hitDirection.x) * 0.07f, true);
 
         if (currentHealth <= 0)
@@ -854,7 +859,7 @@ public class BossCaptain2D : MonoBehaviour, IDamageable2D, IStunnable2D
             return;
         }
 
-        if (state != CaptainState.Stunned && state != CaptainState.Attack && state != CaptainState.CastBlast)
+        if (!IsAttacking && state != CaptainState.Stunned)
         {
             if (actionRoutine != null)
             {
